@@ -1,0 +1,55 @@
+import { test, expect } from '@playwright/test';
+
+test('the failed backup demo is replayed, escalated, reassigned and resolved', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Incidents', exact: true })).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(7);
+  await page.getByRole('button', { name: 'Run demo' }).click();
+  await page.getByRole('button', { name: 'Send sample alert' }).click();
+  await expect(page.getByText('Incident created', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Replay same event' }).click();
+  await expect(page.getByText('Duplicate recognized', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /View INC-/ }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByRole('heading', { name: 'Demo · PostgreSQL backup failed' })).toBeVisible();
+  await expect(drawer.getByText('Escalation delivered to the team inbox.')).toBeVisible({ timeout: 35_000 });
+  await expect(drawer.getByText('Simulated notification failure. Retry scheduled.')).toBeVisible();
+  await drawer.getByRole('combobox', { name: 'Assign incident' }).selectOption('daniel');
+  await expect(drawer.getByText('Assigned to Daniel Lee.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await page.getByRole('button', { name: /Escalation inbox/ }).click();
+  await expect(page.getByRole('button', { name: /Demo · PostgreSQL backup failed.*2 attempts/ })).toBeVisible();
+  await page.getByRole('button', { name: /Maya Chen/ }).click();
+  await page.getByRole('button', { name: /Daniel Lee/ }).click();
+  await page.getByRole('textbox', { name: 'Search incidents' }).fill('Demo · PostgreSQL');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Demo · PostgreSQL backup failed' }).click();
+  await expect(drawer.getByRole('combobox', { name: 'Assign incident' })).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Acknowledge' }).click();
+  await drawer.getByRole('textbox', { name: 'Work or resolution note' }).fill('Retried the job and verified the snapshot.');
+  await drawer.getByRole('button', { name: 'Resolve incident' }).click();
+  await expect(drawer.getByText('Resolved · Retried the job and verified the snapshot.')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Close incident' }).click();
+  await page.getByRole('button', { name: /Daniel Lee/ }).click();
+  await page.getByRole('button', { name: /Alex Wong/ }).click();
+  await expect(page.getByRole('button', { name: 'Sign-in service alert' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Demo · PostgreSQL backup failed' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the mobile dashboard keeps navigation and the incident drawer usable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Incidents', exact: true })).toBeVisible();
+  const noPageOverflow = await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth);
+  expect(noPageOverflow).toBe(true);
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('button', { name: /Escalation inbox/ }).click();
+  await page.getByRole('button', { name: /Scheduled database backup failed/ }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Scheduled database backup failed' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close incident' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

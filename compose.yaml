@@ -1,0 +1,26 @@
+services:
+  database:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: opsdesk
+      POSTGRES_PASSWORD: local_demo_only
+      POSTGRES_DB: opsdesk
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsdesk -d opsdesk"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - opsdesk-db:/var/lib/postgresql/data
+  app:
+    build: .
+    environment:
+      DEMO_MODE: "true"
+      DATABASE_URL: postgres://opsdesk:local_demo_only@database:5432/opsdesk
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      database:
+        condition: service_healthy
+volumes:
+  opsdesk-db:

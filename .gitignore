@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.env
+.opsdesk-data/
+test-results/
+playwright-report/
