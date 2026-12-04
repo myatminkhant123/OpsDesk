@@ -27,7 +27,7 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
   },
-  "private": true,
+  "private": false,
   "engines": {
     "node": ">=22.12"
   }

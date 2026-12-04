@@ -12,6 +12,7 @@ import './styles.css';
 
 type Page = 'incidents' | 'inbox' | 'demo';
 type Filter = 'all' | Incident['status'];
+type SlaFilter = 'all' | 'breached' | 'met' | 'pending';
 const pageTitles = { incidents: 'Incidents', inbox: 'Escalation inbox', demo: 'Demo lab' };
 const demoAccounts = [
   { id: 'maya', name: 'Maya Chen', role: 'Team lead · Platform Ops' },
@@ -60,10 +61,17 @@ function IncidentBoard({ data, now, onSelect }: { data: Workspace; now: number; 
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [severity, setSeverity] = useState('all');
+  const [assignee, setAssignee] = useState('all');
+  const [slaFilter, setSlaFilter] = useState<SlaFilter>('all');
   const needle = query.trim().toLowerCase();
   const visible = data.incidents.filter((incident) =>
-    (filter === 'all' || incident.status === filter) && (severity === 'all' || incident.severity === severity)
-    && [incident.title, incident.service, incident.assignee, `INC-${incident.id}`].some((item) => item?.toLowerCase().includes(needle)));
+    (filter === 'all' || incident.status === filter)
+    && (severity === 'all' || incident.severity === severity)
+    && (assignee === 'all' || (assignee === 'unassigned' ? !incident.assignee_id : incident.assignee_id === assignee))
+    && (slaFilter === 'all' || (slaFilter === 'breached' ? sla(incident, now).label === 'Breached'
+      : slaFilter === 'met' ? sla(incident, now).label === 'Met' : !['Breached', 'Met'].includes(sla(incident, now).label)))
+    && [incident.title, incident.detail, incident.service, incident.assignee, `INC-${incident.id}`].some((item) => item?.toLowerCase().includes(needle)));
+  const hasFilters = filter !== 'all' || severity !== 'all' || assignee !== 'all' || slaFilter !== 'all' || needle !== '';
   const metrics = [
     { key: 'active', label: 'Active incidents', icon: Activity, tone: 'purple', description: 'Open or acknowledged' },
     { key: 'critical', label: 'Critical priority', icon: Zap, tone: 'red', description: 'Active P1 incidents' },
@@ -79,8 +87,11 @@ function IncidentBoard({ data, now, onSelect }: { data: Workspace; now: number; 
       <div className="queue-heading"><div><h2>Incident queue</h2><p>Track and triage alerts across your team’s services.</p></div></div>
       <div className="toolbar">
         <div className="filters" aria-label="Filter by status">{filters.map((item) => <button className={filter === item ? 'active' : ''} aria-pressed={filter === item} key={item} onClick={() => setFilter(item)}>{item === 'all' ? 'All incidents' : statusLabels[item]}</button>)}</div>
-        <div className="tools"><label className="search"><Search size={16} /><input aria-label="Search incidents" placeholder="Search incidents…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-          <select aria-label="Filter by priority" value={severity} onChange={(event) => setSeverity(event.target.value)}><option value="all">All priorities</option>{['P1', 'P2', 'P3', 'P4'].map((item) => <option key={item}>{item}</option>)}</select></div>
+        <div className="tools"><label className="search"><Search size={16} /><input aria-label="Search incidents" placeholder="Search title, details, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          <select aria-label="Filter by priority" value={severity} onChange={(event) => setSeverity(event.target.value)}><option value="all">All priorities</option>{['P1', 'P2', 'P3', 'P4'].map((item) => <option key={item}>{item}</option>)}</select>
+          <select aria-label="Filter by assignee" value={assignee} onChange={(event) => setAssignee(event.target.value)}><option value="all">All assignees</option><option value="unassigned">Unassigned</option>{data.members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select>
+          <select aria-label="Filter by response SLA" value={slaFilter} onChange={(event) => setSlaFilter(event.target.value as SlaFilter)}><option value="all">All SLA outcomes</option><option value="breached">Breached</option><option value="met">Met</option><option value="pending">Pending</option></select>
+          {hasFilters && <button className="clear-filters" onClick={() => { setFilter('all'); setQuery(''); setSeverity('all'); setAssignee('all'); setSlaFilter('all'); }}>Clear filters</button>}</div>
       </div>
       <div className="table-wrap" role="region" aria-label="Incident list" tabIndex={0}><table>
         <thead><tr><th scope="col" aria-sort="descending">Incident <ArrowDown size={13} /></th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Assignee</th><th scope="col">Response SLA</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>

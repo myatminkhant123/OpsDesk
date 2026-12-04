@@ -103,6 +103,8 @@ h2 { font-size: 18px; font-weight: 740; letter-spacing: -.028em; }
 .search input { width: 126px; height: 33px; font-size: 12px; border: 0; background: transparent; }
 .search input:focus-visible { outline: 0; }
 select { border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; min-height: 35px; color: #534b65; background: white; font-size: 12px; }
+.clear-filters { border: 0; padding: 7px 5px; color: #5d40bb; background: transparent; font-size: 12px; font-weight: 650; }
+.clear-filters:hover { text-decoration: underline; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; white-space: nowrap; text-align: left; font-size: 12px; }
 th { position: relative; background: #f8f7fb; color: #676075; font-weight: 680; }

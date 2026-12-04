@@ -1,41 +1,49 @@
 # OpsDesk
 
-OpsDesk is a full-stack incident and response SLA tracker for IT support teams. It turns monitoring alerts into assignable incidents, keeps an audit trail, and delivers missed response targets to a team inbox.
+OpsDesk is an incident and response SLA tracker for IT support teams. It turns monitoring alerts into assignable incidents, records an audit trail, and routes missed response targets to a team inbox.
 
-**Stack** · React, TypeScript, Node.js, Express, and PostgreSQL
+**Stack:** React, TypeScript, Node.js, Express, PostgreSQL (PGlite for the local demo).
 
-## Run the interview demo
+## Run locally
 
-Install Node.js 24, extract the archive, and open a terminal in the `opsdesk` folder.
+Requirements: Node.js 24 and npm.
 
 ```sh
+git clone https://github.com/myatminkhant123/OpsDesk.git
+cd OpsDesk
 npm ci
 npm run build
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The first visit signs in as Maya Chen, the Platform Ops team lead. The local app uses embedded PostgreSQL via PGlite and persists data in `.opsdesk-data`. Restarting the app keeps previous incidents. Formatted dates use the browser’s local time.
+Open [http://localhost:3000](http://localhost:3000). The demo starts with fictional accounts and uses embedded PostgreSQL. It stores its data in `.opsdesk-data/`, which is ignored by Git. Delete that folder to reset the local demo.
 
-1. Choose **Run demo**, **Send sample alert**, and **Replay same event**. Both requests point to the same incident.
-2. Open the incident and keep it unacknowledged. At 20 seconds the response SLA expires. The worker records a simulated delivery failure, schedules a retry for five seconds later, and delivers the escalation to the inbox.
-3. Assign the incident to **Daniel Lee**. Close the incident and switch to Daniel from the account menu. Search for the incident by ID to acknowledge and resolve it.
-4. Switch to **Alex Wong** to demonstrate that Identity Ops has its own queue and inbox.
+The demo is intentionally open: anyone who can reach it can use the sample accounts. Keep it on your own machine or a trusted network. Do not put real incident or company data in the demo.
 
-See [the interview guide](INTERVIEW.md) for the timed walkthrough, trade-offs, and CV wording.
+## Try the incident workflow
 
-## Use a standalone PostgreSQL server
+1. Choose **Run demo**, **Send sample alert**, then **Replay same event**. Both requests point to one incident.
+2. Leave the incident unacknowledged. After 20 seconds, the demo records an SLA breach, simulates a failed delivery, retries after five seconds, and delivers the escalation to the inbox.
+3. Assign the incident to **Daniel Lee**. Close it, switch to Daniel from the account menu, then search for the incident by ID to acknowledge and resolve it.
+4. Switch to **Alex Wong** to see Identity Ops' separate queue and inbox.
 
-Set `DATABASE_URL` before starting the app or run the local Docker Compose setup:
+The incident queue supports text search across titles, descriptions, services, assignees, and incident IDs, plus filters for status, priority, assignee, and SLA outcome.
+
+See [the interview guide](INTERVIEW.md) for a timed walkthrough and architecture discussion.
+
+## Run with Docker Compose
+
+Docker Compose starts the app with a standalone PostgreSQL database. The published app port is bound to loopback at [http://localhost:3000](http://localhost:3000), and database files are kept in a named volume.
 
 ```sh
 docker compose up --build
 ```
 
-The Compose setup provides a local demo at [http://localhost:3000](http://localhost:3000). It binds the published app port to loopback and keeps database data in a named volume. The app initializes the schema and example accounts at startup.
+Stop with `Ctrl+C`. Use `docker compose down` to stop and remove the containers. The database volume remains; `docker compose down -v` removes it and its data.
 
-## Send a webhook directly
+## Send a webhook
 
-The demo buttons exercise the same intake transaction using a synthetic source. To exercise the authenticated webhook itself against the local demo, use a separate event ID:
+The demo buttons use the same intake transaction with a synthetic source. To test the authenticated webhook, use a new event ID:
 
 ```sh
 curl http://localhost:3000/api/webhooks/backup-monitor \
@@ -44,7 +52,7 @@ curl http://localhost:3000/api/webhooks/backup-monitor \
   -d '{"eventId":"snapshot-nightly-001","title":"Nightly backup failed","detail":"Snapshot upload timed out","service":"Database","severity":"P1"}'
 ```
 
-The first request returns HTTP 201 with an incident ID. A replay of the same payload returns HTTP 200 and the same ID. Reusing an ID for a changed payload returns HTTP 409. Webhook response targets are 15, 30, 90, and 240 minutes for P1–P4. The shortened timer applies to sample alerts from the demo lab.
+The first request returns HTTP 201 with an incident ID. Replaying the same payload returns HTTP 200 with the same ID. Reusing an event ID with a changed payload returns HTTP 409. Webhook response targets are 15, 30, 90, and 240 minutes for P1–P4. The demo lab's sample alert uses a shortened timer.
 
 ## Architecture
 
@@ -56,13 +64,13 @@ flowchart TD
   Worker["SLA worker"] --> Data
 ```
 
-- **Intake.** A unique database constraint on source and event ID arbitrates concurrent deliveries. The incident and its initial audit event commit together.
-- **Authorization.** The server resolves an opaque session token to a team and role. Incident reads and writes are team-scoped. Only leads can assign incidents, and a database foreign key constrains assignees to the same team.
-- **Transitions.** An incident row lock serializes state changes. Open incidents can be acknowledged, and acknowledged incidents can be resolved with a note. Every transition records its actor.
-- **Escalation.** The worker claims overdue incidents with `FOR UPDATE SKIP LOCKED`. It records the breach and inserts the notification job in a single transaction. A late acknowledgement still counts as a breach. The notification row persists attempt count, next attempt time, and delivery time. The destination is the app’s database-backed team inbox.
-- **Delivery.** The demo simulates a single failed attempt for lab alerts. Inbox delivery and its audit event commit together. Email, chat, and paging providers are outside this implementation.
+- **Intake:** a unique constraint on source and event ID handles concurrent webhook retries. The incident and first audit event are written together.
+- **Access:** sessions are stored as token hashes. Incident data is scoped to the member's team. Only team leads can assign incidents.
+- **Lifecycle:** row locks serialize incident changes. Acknowledgements and resolutions are recorded in the audit timeline.
+- **Escalation:** the worker claims overdue incidents using `FOR UPDATE SKIP LOCKED`, then records the breach and notification job in one transaction.
+- **Delivery:** the demo simulates a failed attempt before delivering to the database-backed inbox. Email, chat, and paging integrations are not included.
 
-## Test
+## Tests
 
 ```sh
 npm test
@@ -71,21 +79,23 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-`npm test` runs the HTTP integration tests using in-memory PostgreSQL. Set `TEST_DATABASE_URL` to a dedicated, empty test database to run the same tests against a PostgreSQL server. The tests insert data and expect a fresh database. The browser suite launches a separate local app with an in-memory database. A GitHub Actions workflow runs these checks on push and pull request.
+API tests use embedded PostgreSQL by default. To run them against a PostgreSQL server, set `TEST_DATABASE_URL` to a dedicated, empty test database. The tests write data. The browser suite launches a separate app with an in-memory database. GitHub Actions runs the build, API tests, and browser tests on pushes and pull requests.
 
-## Hosting configuration
+## Private deployment notes
 
-The Docker image serves the compiled UI and API from the same origin. A private deployment needs a PostgreSQL database, an HTTPS endpoint, and the following environment variables. Set these through your host’s secret configuration.
+The Docker image serves the compiled UI and API from one origin. A private deployment needs PostgreSQL, HTTPS, and these environment variables configured through the host's secret manager:
 
-| Variable | Value |
+| Variable | Purpose |
 | --- | --- |
-| `DEMO_MODE` | `false` |
-| `DATABASE_URL` | PostgreSQL connection string |
-| `WEBHOOK_KEY` | Random secret of at least 24 characters |
-| `MEMBER_KEYS` | JSON object mapping a provisioned account ID to a separate randomly generated key of at least 24 characters |
-| `HOST` | `0.0.0.0` in a container |
-| `PORT` | HTTP port expected by the host, default `3000` |
+| `DEMO_MODE` | Set to `false` to disable sample accounts and demo endpoints. |
+| `DATABASE_URL` | PostgreSQL connection string. |
+| `WEBHOOK_KEY` | Random secret with at least 24 characters. |
+| `MEMBER_KEYS` | JSON object mapping provisioned account IDs to separate keys of at least 24 characters. |
+| `HOST` | Set to `0.0.0.0` in a container. |
+| `PORT` | Port expected by the host; defaults to `3000`. |
 
-Private mode requires HTTPS for its secure session cookie. The provisioned account IDs are listed in `server/seed.mjs`. The demo uses fictional teams and a separate database should be used for any shared showcase. Every visitor to a shared demo can act as a demo account.
+Private mode requires HTTPS for its secure session cookie. Account IDs are listed in `server/seed.mjs`. The current deployment setup is for a portfolio demonstration. A workplace rollout would also need company identity integration, versioned migrations and recovery procedures, rate limits, service monitoring, and any external notification providers the team needs.
 
-The deployment files support a portfolio demonstration. A workplace rollout would require company identity integration, versioned migrations and recovery procedures, rate limits, service monitoring, and any external notification providers required by the team.
+## License
+
+No license has been selected yet. Until one is added, normal copyright applies; public visibility alone does not grant permission to reuse or redistribute the code.
